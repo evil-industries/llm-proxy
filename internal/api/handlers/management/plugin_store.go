@@ -2,7 +2,6 @@ package management
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,14 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/config"
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/htmlsanitize"
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/pluginhost"
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/pluginstore"
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/util"
-	coreauth "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/auth"
-	sdkconfig "github.com/router-for-me/CLIProxyAPI/v7/sdk/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/htmlsanitize"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginstore"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 	log "github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
 )
@@ -47,34 +48,35 @@ type pluginStoreSourceErr struct {
 }
 
 type pluginStoreListEntry struct {
-	StoreID             string                `json:"store_id"`
-	SourceID            string                `json:"source_id"`
-	SourceName          string                `json:"source_name"`
-	SourceURL           string                `json:"source_url"`
-	ID                  string                `json:"id"`
-	Name                string                `json:"name"`
-	Description         string                `json:"description"`
-	Author              string                `json:"author"`
-	Version             string                `json:"version"`
-	Repository          string                `json:"repository"`
-	InstallType         string                `json:"install_type"`
-	AuthRequired        bool                  `json:"auth_required"`
-	AuthConfigured      bool                  `json:"auth_configured"`
-	Platforms           []pluginStorePlatform `json:"platforms,omitempty"`
-	Logo                string                `json:"logo,omitempty"`
-	Homepage            string                `json:"homepage,omitempty"`
-	License             string                `json:"license,omitempty"`
-	Tags                []string              `json:"tags,omitempty"`
-	Installed           bool                  `json:"installed"`
-	InstalledVersion    string                `json:"installed_version"`
-	InstalledSourceID   string                `json:"installed_source_id,omitempty"`
-	InstallSourceStatus string                `json:"install_source_status,omitempty"`
-	Path                string                `json:"path"`
-	Configured          bool                  `json:"configured"`
-	Registered          bool                  `json:"registered"`
-	Enabled             bool                  `json:"enabled"`
-	EffectiveEnabled    bool                  `json:"effective_enabled"`
-	UpdateAvailable     bool                  `json:"update_available"`
+	StoreID             string                              `json:"store_id"`
+	SourceID            string                              `json:"source_id"`
+	SourceName          string                              `json:"source_name"`
+	SourceURL           string                              `json:"source_url"`
+	ID                  string                              `json:"id"`
+	Name                string                              `json:"name"`
+	Description         string                              `json:"description"`
+	Author              string                              `json:"author"`
+	Version             string                              `json:"version"`
+	Repository          string                              `json:"repository"`
+	InstallType         string                              `json:"install_type"`
+	AuthRequired        bool                                `json:"auth_required"`
+	AuthConfigured      bool                                `json:"auth_configured"`
+	Platforms           []pluginStorePlatform               `json:"platforms,omitempty"`
+	Logo                string                              `json:"logo,omitempty"`
+	Homepage            string                              `json:"homepage,omitempty"`
+	License             string                              `json:"license,omitempty"`
+	Tags                []string                            `json:"tags,omitempty"`
+	Locales             map[string]pluginstore.PluginLocale `json:"locales,omitempty"`
+	Installed           bool                                `json:"installed"`
+	InstalledVersion    string                              `json:"installed_version"`
+	InstalledSourceID   string                              `json:"installed_source_id,omitempty"`
+	InstallSourceStatus string                              `json:"install_source_status,omitempty"`
+	Path                string                              `json:"path"`
+	Configured          bool                                `json:"configured"`
+	Registered          bool                                `json:"registered"`
+	Enabled             bool                                `json:"enabled"`
+	EffectiveEnabled    bool                                `json:"effective_enabled"`
+	UpdateAvailable     bool                                `json:"update_available"`
 }
 
 type pluginStorePlatform struct {
@@ -157,7 +159,7 @@ func (h *Handler) ListPluginStore(c *gin.Context) {
 		}
 	}
 	client := h.newPluginStoreClient(proxyURL, "", storeAuth)
-	latestVersions := h.latestPluginVersions(c.Request.Context(), client, latestInput)
+	latestVersions := h.latestPluginVersions(c.Request.Context(), client, latestInput, pluginStoreForceRefresh(c))
 
 	entries := make([]pluginStoreListEntry, 0, len(plugins))
 	for index, item := range plugins {
@@ -196,6 +198,7 @@ func (h *Handler) ListPluginStore(c *gin.Context) {
 			Homepage:            htmlsanitize.String(plugin.Homepage),
 			License:             htmlsanitize.String(plugin.License),
 			Tags:                htmlsanitize.Strings(plugin.Tags),
+			Locales:             sanitizePluginStoreLocales(plugin.Locales),
 			Installed:           status.Installed,
 			InstalledVersion:    htmlsanitize.String(installedVersion),
 			InstalledSourceID:   htmlsanitize.String(installedSourceID),
@@ -218,6 +221,14 @@ func (h *Handler) ListPluginStore(c *gin.Context) {
 	})
 }
 
+func pluginStoreForceRefresh(c *gin.Context) bool {
+	if c == nil {
+		return false
+	}
+	refresh := strings.TrimSpace(c.Query("refresh"))
+	return strings.EqualFold(refresh, "true") || refresh == "1"
+}
+
 func (h *Handler) InstallPluginFromStore(c *gin.Context) {
 	h.installPluginFromStore(c, runtime.GOOS, runtime.GOARCH)
 }
@@ -229,7 +240,7 @@ func (h *Handler) installPluginFromStore(c *gin.Context, goos, goarch string) {
 	}
 	requestedVersion, errVersionRequest := pluginInstallRequestedVersion(c)
 	if errVersionRequest != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "message": errVersionRequest.Error()})
+		c.JSON(clienterror.HTTPStatusFromErrorOr(errVersionRequest, http.StatusBadRequest), gin.H{"error": "invalid_request", "message": errVersionRequest.Error()})
 		return
 	}
 	installCtx := c.Request.Context()
@@ -325,7 +336,7 @@ func (h *Handler) installPluginFromStore(c *gin.Context, goos, goarch string) {
 		})
 		return
 	}
-	if errSave := config.SaveConfigPreserveComments(h.configFilePath, h.cfg); errSave != nil {
+	if errSave := config.SaveConfigPreserveComments(h.configFilePath, h.cfg, c.GetBool(ConfigV8ContextKey)); errSave != nil {
 		h.mu.Unlock()
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error":   "config_save_failed",
@@ -678,6 +689,25 @@ func sanitizePluginStoreSourceErrors(sourceErrors []pluginStoreSourceErr) []plug
 			SourceURL:  htmlsanitize.String(sourceError.SourceURL),
 			Message:    htmlsanitize.String(sourceError.Message),
 		})
+	}
+	return out
+}
+
+func sanitizePluginStoreLocales(locales map[string]pluginstore.PluginLocale) map[string]pluginstore.PluginLocale {
+	normalized := pluginstore.NormalizePluginLocales(locales)
+	if len(normalized) == 0 {
+		return nil
+	}
+	out := make(map[string]pluginstore.PluginLocale, len(normalized))
+	for locale, item := range normalized {
+		out[htmlsanitize.String(locale)] = pluginstore.PluginLocale{
+			Name:        htmlsanitize.String(item.Name),
+			Description: htmlsanitize.String(item.Description),
+			Author:      htmlsanitize.String(item.Author),
+			Homepage:    htmlsanitize.String(item.Homepage),
+			License:     htmlsanitize.String(item.License),
+			Tags:        htmlsanitize.Strings(item.Tags),
+		}
 	}
 	return out
 }

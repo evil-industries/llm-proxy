@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 )
 
 const consoleTestHash = "scrypt$131072$8$1$00112233445566778899aabbccddeeff$d3cec985677cee8d187382f5699004d5303cd0551fbff6c59619d67348416063aae68b723f7bb26779f86db1ed4cf0ebad5555609e9382bb55ec66d53e101942"
@@ -40,6 +40,8 @@ func consoleServer(t *testing.T) (*Server, *http.Cookie) {
 	if err := config.SaveConfigPreserveComments(s.configFilePath, s.cfg); err != nil {
 		t.Fatal(err)
 	}
+	// The management handler keeps its own runtime copy of the configuration.
+	s.mgmt.SetConfig(s.cfg)
 	response := consoleRequest(s, "POST", "/api/session", nil, strings.NewReader(`{"password":"a-long-test-password"}`), "application/json")
 	if response.Code != 200 {
 		t.Fatalf("login: %d %s", response.Code, response.Body)
@@ -163,6 +165,7 @@ func TestStaticConsoleRealManagementAndPersistence(t *testing.T) {
 func TestStaticConsoleRealLogsArchivesEventsAndLogout(t *testing.T) {
 	s, cookie := consoleServer(t)
 	s.cfg.LoggingToFile = true
+	s.mgmt.SetConfig(s.cfg)
 	logDir := t.TempDir()
 	s.mgmt.SetLogDirectory(logDir)
 	name := "v1-chat-completions-2026-10-27T120000-fixture.log"

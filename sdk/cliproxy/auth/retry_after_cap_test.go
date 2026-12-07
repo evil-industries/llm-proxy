@@ -67,3 +67,20 @@ func TestCapRetryAfterHeaders(t *testing.T) {
 		t.Fatalf("far HTTP-date = %q, want 600", got)
 	}
 }
+
+type pluginSafeHeaderError struct{ value string }
+
+func (e pluginSafeHeaderError) Error() string { return "plugin error" }
+
+func (e pluginSafeHeaderError) SafeResponseHeaders() http.Header {
+	return http.Header{"Retry-After": []string{e.value}}
+}
+
+func TestPluginProvidedRetryAfterIsCapped(t *testing.T) {
+	if got := SafeResponseHeaders(pluginSafeHeaderError{value: "999999"}).Get("Retry-After"); got != "600" {
+		t.Fatalf("plugin Retry-After = %q, want 600", got)
+	}
+	if got := SafeResponseHeaders(pluginSafeHeaderError{value: "5"}).Get("Retry-After"); got != "5" {
+		t.Fatalf("plugin Retry-After = %q, want 5", got)
+	}
+}

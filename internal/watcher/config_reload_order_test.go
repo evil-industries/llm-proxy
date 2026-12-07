@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/router-for-me/CLIProxyAPI/v7/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 )
 
 func TestConfigCallbacksAreSerializedAcrossReloadPaths(t *testing.T) {
@@ -65,7 +65,8 @@ func TestImmediateServerUpdateUsesCurrentConfig(t *testing.T) {
 	w := &Watcher{reloadCallback: func(cfg *config.Config) { applied = cfg }}
 	w.SetConfig(currentConfig)
 	w.triggerServerUpdate(oldConfig)
-	if applied != currentConfig {
+	// SetConfig stores a runtime clone, so compare the applied values.
+	if applied == nil || applied.Port != currentConfig.Port {
 		t.Fatal("server update applied a stale captured configuration")
 	}
 }
