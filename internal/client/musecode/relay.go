@@ -498,6 +498,7 @@ func writeRelayResponseHeaders(dst, src http.Header) {
 			dst.Add(name, value)
 		}
 	}
+	auth.CapRetryAfterHeaders(dst)
 }
 
 func readLimitedBody(body io.ReadCloser) ([]byte, error) {

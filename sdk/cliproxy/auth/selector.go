@@ -396,11 +396,17 @@ func (e *modelCooldownError) resetSeconds() int64 {
 	return seconds
 }
 
+// ResetSeconds reports the uncapped time until the cooldown ends, for
+// human-readable messages; the Retry-After hint itself is capped.
+func (e *modelCooldownError) ResetSeconds() int64 {
+	return e.resetSeconds()
+}
+
 // SafeResponseHeaders exposes only the locally trusted cooldown headers.
 func (e *modelCooldownError) SafeResponseHeaders() http.Header {
 	headers := make(http.Header)
 	headers.Set("Content-Type", "application/json")
-	headers.Set("Retry-After", strconv.FormatInt(e.resetSeconds(), 10))
+	headers.Set("Retry-After", strconv.FormatInt(CapRetryAfterSeconds(e.resetSeconds()), 10))
 	return headers
 }
 

@@ -592,8 +592,14 @@ func (h *ClaudeCodeAPIHandler) toClaudeErrorWithRetryAfter(msg *interfaces.Error
 	if status == http.StatusTooManyRequests && msg != nil && msg.Error != nil {
 		var cooldown interface{ IsModelCooldown() bool }
 		if errors.As(msg.Error, &cooldown) && cooldown != nil && cooldown.IsModelCooldown() {
-			if seconds, errParse := strconv.ParseInt(retryAfter, 10, 64); errParse == nil && seconds > 0 {
-				delay := retryAfter + "s"
+			seconds, errParse := strconv.ParseInt(retryAfter, 10, 64)
+			// The Retry-After hint is capped; the message reports the real reset.
+			var reset interface{ ResetSeconds() int64 }
+			if errors.As(msg.Error, &reset) && reset != nil && reset.ResetSeconds() > 0 {
+				seconds, errParse = reset.ResetSeconds(), nil
+			}
+			if errParse == nil && seconds > 0 {
+				delay := strconv.FormatInt(seconds, 10) + "s"
 				if seconds <= (1<<63-1)/int64(time.Second) {
 					delay = (time.Duration(seconds) * time.Second).String()
 				}
@@ -669,6 +675,7 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
 				c.Writer.Header().Add(key, value)
 			}
 		}
+		coreauth.CapRetryAfterHeaders(c.Writer.Header())
 	}
 
 	body, err := json.Marshal(h.toClaudeErrorWithRetryAfter(msg, retryAfter))

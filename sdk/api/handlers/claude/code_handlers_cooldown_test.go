@@ -28,9 +28,9 @@ func TestClaudeCooldownMessageMatchesRetryAfter(t *testing.T) {
 		header     string
 		resetAfter string
 	}{
-		{name: "reported delay", duration: 8250 * time.Second, header: "8250", resetAfter: "2h17m30s"},
+		{name: "reported delay", duration: 8250 * time.Second, header: "600", resetAfter: "2h17m30s"},
 		{name: "round up fractional second", duration: 60*time.Second + 100*time.Millisecond, header: "61", resetAfter: "1m1s"},
-		{name: "largest duration", duration: time.Duration(1<<63 - 1), header: "9223372037", resetAfter: "9223372037s"},
+		{name: "largest duration", duration: time.Duration(1<<63 - 1), header: "600", resetAfter: "9223372037s"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
@@ -213,13 +213,13 @@ func TestClaudeCooldownMessagesRoute(t *testing.T) {
 			if recorder.Code != http.StatusTooManyRequests {
 				t.Fatalf("status = %d, want 429; body=%s", recorder.Code, recorder.Body.String())
 			}
-			seconds, errSeconds := strconv.ParseInt(recorder.Header().Get("Retry-After"), 10, 64)
-			if errSeconds != nil || seconds <= 0 {
-				t.Fatalf("Retry-After = %q, want positive seconds", recorder.Header().Get("Retry-After"))
+			// The client hint is capped at 10 minutes; the message keeps the real reset.
+			if got := recorder.Header().Get("Retry-After"); got != "600" {
+				t.Fatalf("Retry-After = %q, want 600", got)
 			}
 			message := ojson.GetBytesNoCopy(recorder.Body.Bytes(), "error.message").String()
-			if !strings.Contains(message, "upstream quota exceeded") || !strings.Contains(message, "reset after "+(time.Duration(seconds)*time.Second).String()) {
-				t.Fatalf("error.message = %q, want upstream cause and reset matching Retry-After %d", message, seconds)
+			if !strings.Contains(message, "upstream quota exceeded") || !strings.Contains(message, "reset after 2h17m") {
+				t.Fatalf("error.message = %q, want upstream cause and the real reset (~2h17m)", message)
 			}
 		})
 	}
@@ -280,9 +280,7 @@ func TestClaudeCooldownMessagesRoute_PassthroughUnifiedRateLimitHeaders(t *testi
 				request.Header.Set("Content-Type", "application/json")
 				recorder := httptest.NewRecorder()
 
-				before := time.Now().Unix()
 				router.ServeHTTP(recorder, request)
-				after := time.Now().Unix()
 
 				if recorder.Code != http.StatusTooManyRequests {
 					t.Fatalf("status = %d, want 429; body=%s", recorder.Code, recorder.Body.String())
@@ -311,9 +309,14 @@ func TestClaudeCooldownMessagesRoute_PassthroughUnifiedRateLimitHeaders(t *testi
 				if got := recorder.Header().Get("Anthropic-Ratelimit-Unified-5h-Status"); got != "rejected" {
 					t.Fatalf("Anthropic-Ratelimit-Unified-5h-Status = %q, want rejected", got)
 				}
+				// Retry-After is capped for clients; the unified reset keeps the
+				// real cooldown deadline.
+				if seconds != 600 {
+					t.Fatalf("Retry-After = %d, want 600", seconds)
+				}
 				resetAt, errReset := strconv.ParseInt(recorder.Header().Get("Anthropic-Ratelimit-Unified-Reset"), 10, 64)
-				if errReset != nil || resetAt < before+seconds || resetAt > after+seconds {
-					t.Fatalf("Anthropic-Ratelimit-Unified-Reset = %q, want unix epoch in [%d, %d]", recorder.Header().Get("Anthropic-Ratelimit-Unified-Reset"), before+seconds, after+seconds)
+				if errReset != nil || resetAt < next.Unix()-1 || resetAt > next.Unix()+1 {
+					t.Fatalf("Anthropic-Ratelimit-Unified-Reset = %q, want unix epoch near %d", recorder.Header().Get("Anthropic-Ratelimit-Unified-Reset"), next.Unix())
 				}
 				if got := recorder.Header().Get("Anthropic-Ratelimit-Unified-5h-Reset"); got != strconv.FormatInt(resetAt, 10) {
 					t.Fatalf("Anthropic-Ratelimit-Unified-5h-Reset = %q, want %d", got, resetAt)
