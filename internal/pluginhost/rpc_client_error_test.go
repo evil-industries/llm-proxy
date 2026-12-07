@@ -131,7 +131,8 @@ func TestPluginErrorRetryAfterDoesNotOverflow(t *testing.T) {
 	if !ok || retryAfter.RetryAfter() == nil || *retryAfter.RetryAfter() != wantRetryAfter {
 		t.Fatalf("RetryAfter() = %#v, want %s", retryAfter, wantRetryAfter)
 	}
-	wantHeader := strconv.FormatInt(wantSeconds, 10)
+	// The internal RetryAfter keeps the full value; the client hint is capped.
+	wantHeader := strconv.FormatInt(coreauth.CapRetryAfterSeconds(wantSeconds), 10)
 	if got := coreauth.SafeResponseHeaders(errDecode).Get("Retry-After"); got != wantHeader {
 		t.Fatalf("SafeResponseHeaders Retry-After = %q, want %q", got, wantHeader)
 	}

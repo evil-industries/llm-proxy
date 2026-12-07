@@ -817,7 +817,7 @@ func buildResponsesWebsocketErrorPayload(errMsg *interfaces.ErrorMessage) ([]byt
 				continue
 			}
 			headerPath := strings.ReplaceAll(strings.ReplaceAll(key, `\\`, `\\\\`), ".", `\\.`)
-			if errSet := headersDoc.Set(headerPath, values[0]); errSet != nil {
+			if errSet := headersDoc.Set(headerPath, coreauth.CapRetryAfterValue(key, values[0])); errSet != nil {
 				return nil, errSet
 			}
 			hasHeaders = true

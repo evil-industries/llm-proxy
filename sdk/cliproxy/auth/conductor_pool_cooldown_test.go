@@ -79,14 +79,16 @@ func assertIssue7521PoolCooldownError(t *testing.T, err error, wantMessage strin
 	if !HasTrustedRetryDeadline(err) {
 		t.Fatal("HasTrustedRetryDeadline(err) = false, want true")
 	}
+	// The internal deadline keeps the real pool recovery; only the client
+	// Retry-After hint is capped.
+	deadline := trustedRetryAfterFromError(err)
+	if deadline == nil || *deadline > wantDeadline+10*time.Second || *deadline < wantDeadline-10*time.Second {
+		t.Fatalf("trusted deadline = %v, want near pool recovery %s", deadline, wantDeadline)
+	}
 	retryAfter := SafeResponseHeaders(err).Get("Retry-After")
 	seconds, errParse := strconv.ParseInt(retryAfter, 10, 64)
-	if errParse != nil || seconds <= 0 {
-		t.Fatalf("Retry-After = %q, want positive integer seconds", retryAfter)
-	}
-	gotDuration := time.Duration(seconds) * time.Second
-	if gotDuration > wantDeadline+10*time.Second || gotDuration < wantDeadline-10*time.Second {
-		t.Fatalf("Retry-After = %ds (%s), want near pool recovery %s", seconds, gotDuration, wantDeadline)
+	if errParse != nil || seconds <= 0 || seconds > CapRetryAfterSeconds(int64(wantDeadline/time.Second)+10) {
+		t.Fatalf("Retry-After = %q, want positive seconds capped at %d", retryAfter, CapRetryAfterSeconds(int64(wantDeadline/time.Second)))
 	}
 }
 

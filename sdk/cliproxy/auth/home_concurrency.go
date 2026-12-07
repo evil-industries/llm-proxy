@@ -323,7 +323,7 @@ func SafeResponseHeaders(err error) http.Header {
 	var safeHeaderProvider interface{ SafeResponseHeaders() http.Header }
 	if errors.As(err, &safeHeaderProvider) && safeHeaderProvider != nil {
 		if value := safeHeaderProvider.SafeResponseHeaders().Get("Retry-After"); value != "" {
-			return http.Header{"Retry-After": []string{value}}
+			return http.Header{"Retry-After": []string{CapRetryAfterValue("Retry-After", value)}}
 		}
 	}
 	return nil
@@ -340,7 +340,7 @@ func safeRetryAfterHeader(retryAfter time.Duration) http.Header {
 	if seconds < 1 {
 		seconds = 1
 	}
-	return http.Header{"Retry-After": []string{strconv.FormatInt(seconds, 10)}}
+	return http.Header{"Retry-After": []string{strconv.FormatInt(CapRetryAfterSeconds(seconds), 10)}}
 }
 
 func homeConcurrencyInstallError(err error) error {

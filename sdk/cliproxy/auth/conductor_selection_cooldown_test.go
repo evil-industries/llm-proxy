@@ -889,6 +889,11 @@ func TestModelCooldownError_ClaudeUnifiedRateLimitHeaders(t *testing.T) {
 				if errSeconds != nil || retrySeconds <= 0 {
 					t.Fatalf("Retry-After = %q, want positive seconds", headers.Get("Retry-After"))
 				}
+				// Retry-After is capped for clients; the unified reset keeps the real deadline.
+				if want := CapRetryAfterSeconds(cooldownErr.ResetSeconds()); retrySeconds != want {
+					t.Fatalf("Retry-After = %d, want capped %d", retrySeconds, want)
+				}
+				retrySeconds = cooldownErr.ResetSeconds()
 				if got := headers.Get("Anthropic-Ratelimit-Unified-Status"); got != "rejected" {
 					t.Fatalf("Anthropic-Ratelimit-Unified-Status = %q, want rejected", got)
 				}
@@ -1863,9 +1868,10 @@ func TestModelCooldownError_ClaudeUnifiedRateLimitHeaders(t *testing.T) {
 				if got := hdrA.Get("Anthropic-Ratelimit-Unified-Representative-Claim"); got != "seven_day" {
 					t.Fatalf("%s modelA claim = %q, want seven_day", pathName, got)
 				}
-				retrySecA, errSecA := strconv.ParseInt(hdrA.Get("Retry-After"), 10, 64)
-				if errSecA != nil || retrySecA < 7100 {
-					t.Fatalf("%s modelA Retry-After = %q, want ~7200s (>= 7100s) matching 2h independent deadline", pathName, hdrA.Get("Retry-After"))
+				// The client hint is capped; the real cooldown stays ~2h.
+				retrySecA := cdErrA.ResetSeconds()
+				if hdrA.Get("Retry-After") != "600" || retrySecA < 7100 {
+					t.Fatalf("%s modelA Retry-After = %q reset = %ds, want 600 and ~7200s (>= 7100s) matching 2h independent deadline", pathName, hdrA.Get("Retry-After"), retrySecA)
 				}
 
 				// Model B must report five_hour AND ~1h Retry-After.
@@ -1878,9 +1884,9 @@ func TestModelCooldownError_ClaudeUnifiedRateLimitHeaders(t *testing.T) {
 				if got := hdrB.Get("Anthropic-Ratelimit-Unified-Representative-Claim"); got != "five_hour" {
 					t.Fatalf("%s modelB claim = %q, want five_hour", pathName, got)
 				}
-				retrySecB, errSecB := strconv.ParseInt(hdrB.Get("Retry-After"), 10, 64)
-				if errSecB != nil || retrySecB > 3660 || retrySecB < 3500 {
-					t.Fatalf("%s modelB Retry-After = %q, want ~3600s", pathName, hdrB.Get("Retry-After"))
+				retrySecB := cdErrB.ResetSeconds()
+				if hdrB.Get("Retry-After") != "600" || retrySecB > 3660 || retrySecB < 3500 {
+					t.Fatalf("%s modelB Retry-After = %q reset = %ds, want 600 and ~3600s", pathName, hdrB.Get("Retry-After"), retrySecB)
 				}
 			})
 		}
