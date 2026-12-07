@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/executor"
-	cliproxysession "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/session"
-	sdktranslator "github.com/router-for-me/CLIProxyAPI/v7/sdk/translator"
+	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
+	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 )
 
 func TestQuotaResetAffinityUsesLastMessageLifetime(t *testing.T) {
@@ -39,7 +39,7 @@ func TestQuotaResetAffinityUsesLastMessageLifetime(t *testing.T) {
 			}
 			pick := func(thread string, auths ...*Auth) string {
 				t.Helper()
-				preferred, candidates, errAvailable := manager.availableAuthsForSelector(selector, auths, "codex", "", current)
+				preferred, candidates, errAvailable := manager.availableAuthsForSelector(context.Background(), selector, auths, "codex", "", current, false)
 				if errAvailable != nil {
 					t.Fatal(errAvailable)
 				}
